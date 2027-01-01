@@ -1,35 +1,38 @@
 name: Update Sabbat Calendar
 
+# The calendar already runs through 2050, so no schedule is needed.
+# This rebuilds and checks it when the files change, or on demand.
 on:
-  schedule:
-    - cron: '0 0 1 1 *'
+  push:
+    branches: [main]
+    paths:
+      - generate_sabbats.py
+      - check_dates.py
+      - requirements.txt
+      - .github/workflows/update-sabbats.yml
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   update-calendar:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v3
-      with:
-        persist-credentials: true
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.x'
-
-    - name: Install dependencies
-      run: |
-        pip install skyfield jplephem icalendar
-
-    - name: Generate ICS
-      run: |
-        python generate_sabbats.py
-
-    - name: Commit and push changes
-      uses: EndBug/add-and-commit@v9
-      with:
-        add: 'wiccan-sabbats.ics'
-        message: 'Automated update of sabbat calendar for ${{ github.event.schedule || github.event_name }}'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - run: python generate_sabbats.py
+      - run: python check_dates.py
+      - name: Commit if changed
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git diff --quiet -- wiccan-sabbats.ics && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild sabbat calendar" -- wiccan-sabbats.ics
+          git push
