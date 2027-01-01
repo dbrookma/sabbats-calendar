@@ -1,49 +1,61 @@
 #!/usr/bin/env python3
-import datetime
-from skyfield import api, almanac
-from icalendar import Calendar, Event
+"""Write wiccan-sabbats.ics: the eight sabbats for every year in YEARS."""
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
-def compute_quarter_events(year, eph):
-    ts = api.load.timescale()
-    t0 = ts.utc(year, 1, 1)
-    t1 = ts.utc(year, 12, 31, 23, 59, 59)
-    times, events = almanac.find_discrete(t0, t1, almanac.seasons(eph))
-    labels = {
-        0: 'Ostara (Spring Equinox)',
-        1: 'Litha (Summer Solstice)',
-        2: 'Mabon (Autumn Equinox)',
-        3: 'Yule (Winter Solstice)',
-    }
-    return [(times[i].utc_datetime().date(), labels[event])
-            for i, event in enumerate(events)
-            if event in labels]
+import astronomy
 
-def main(output_path='wiccan-sabbats.ics'):
-    year = datetime.date.today().year
-    eph = api.load('de421.bsp')
-    cal = Calendar()
-    cal.add('X-WR-CALNAME', 'Sabbats')
-    cal.add('prodid', '-//Wiccan Sabbats Calendar//')
-    cal.add('version', '2.0')
-    cal.add('X-PUBLISHED-TTL', 'P1D')
-    quarters = compute_quarter_events(year, eph)
-    crosses = [
-        (datetime.date(year, 2, 1), 'Imbolc'),
-        (datetime.date(year, 5, 1), 'Beltane'),
-        (datetime.date(year, 8, 1), 'Lughnasadh'),
-        (datetime.date(year, 10, 31), 'Samhain'),
+YEARS = range(2025, 2051)
+TIMEZONE = ZoneInfo("America/New_York")  # solar sabbats use the local date here
+REVISED = "20270101T000000Z"  # update when the calendar's contents change
+OUTPUT = Path(__file__).with_name("wiccan-sabbats.ics")
+
+
+def local_date(moment):
+    utc = datetime(2000, 1, 1, 12, tzinfo=timezone.utc) + timedelta(days=moment.ut)
+    return utc.astimezone(TIMEZONE).date()
+
+
+def sabbats(year):
+    sun = astronomy.Seasons(year)
+    return [
+        (date(year, 2, 1), "Imbolc"),
+        (local_date(sun.mar_equinox), "Ostara (Spring Equinox)"),
+        (date(year, 5, 1), "Beltane"),
+        (local_date(sun.jun_solstice), "Litha (Summer Solstice)"),
+        (date(year, 8, 1), "Lughnasadh"),
+        (local_date(sun.sep_equinox), "Mabon (Autumn Equinox)"),
+        (date(year, 10, 31), "Samhain"),
+        (local_date(sun.dec_solstice), "Yule (Winter Solstice)"),
     ]
-    all_sabbats = sorted(quarters + crosses, key=lambda x: x[0])
-    for date, title in all_sabbats:
-        ev = Event()
-        ev.add('uid', f"{title}-{date.isoformat()}@wiccan-sabbats")
-        ev.add('summary', title)
-        ev.add('dtstart', date)
-        ev.add('dtstamp', datetime.datetime.utcnow())
-        cal.add_component(ev)
-    with open(output_path, 'wb') as f:
-        f.write(cal.to_ical())
-    print(f"Created {output_path} for year {year}")
 
-if __name__ == '__main__':
-    main()
+
+def build():
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Wiccan Sabbats Calendar//EN",
+        "NAME:Sabbats",
+        "X-WR-CALNAME:Sabbats",
+        "REFRESH-INTERVAL;VALUE=DURATION:P1W",
+        "X-PUBLISHED-TTL:P1W",
+    ]
+    for year in YEARS:
+        for day, title in sabbats(year):
+            lines += [
+                "BEGIN:VEVENT",
+                f"UID:{title.split()[0].lower()}-{year}@wiccan-sabbats",
+                f"DTSTAMP:{REVISED}",
+                f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
+                f"SUMMARY:{title}",
+                "TRANSP:TRANSPARENT",
+                "END:VEVENT",
+            ]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
+
+
+if __name__ == "__main__":
+    OUTPUT.write_bytes(build().encode("utf-8"))
+    print(f"Wrote {OUTPUT.name}: {YEARS[0]}-{YEARS[-1]}")
